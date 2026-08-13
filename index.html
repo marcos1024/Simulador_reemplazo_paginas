@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Simulador de reemplazo de páginas — FIFO · LRU · Óptimo</title>
+<style>
+  :root{
+    --navy:#1B2A4A; --teal:#2A9D8F; --amber:#FBF3D9; --gold:#C9A227;
+    --fault:#E76F51; --hit:#2A9D8F; --gray:#EEF0F2; --grayrow:#F4F6F8;
+    --ink:#1B2A4A; --muted:#4A5568; --line:#D7DCE3; --bg:#F7F9FB;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    line-height:1.5;}
+  .wrap{max-width:1000px;margin:0 auto;padding:0 18px 48px;}
+  header{background:var(--navy);color:#fff;border-bottom:4px solid var(--teal);}
+  header .inner{max-width:1000px;margin:0 auto;padding:22px 18px;}
+  header h1{margin:0;font-size:23px;font-weight:800;letter-spacing:.2px;}
+  header p{margin:6px 0 0;font-size:13.5px;color:#c9d6dd;}
+  .card{background:#fff;border:1px solid var(--line);border-radius:12px;
+    padding:18px 20px;margin-top:20px;box-shadow:0 1px 2px rgba(27,42,74,.04);}
+  .card h2{margin:0 0 14px;font-size:16px;color:var(--teal);font-weight:700;}
+  label{font-size:13px;font-weight:600;color:var(--muted);display:block;margin-bottom:5px;}
+  .row{display:flex;flex-wrap:wrap;gap:18px;align-items:flex-end;}
+  .field{flex:1;min-width:220px;}
+  input[type=text]{width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:8px;
+    font-family:ui-monospace,"Consolas",monospace;font-size:15px;color:var(--ink);letter-spacing:1px;}
+  input[type=text]:focus{outline:none;border-color:var(--teal);box-shadow:0 0 0 3px rgba(42,157,143,.15);}
+  .stepper{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:8px;overflow:hidden;}
+  .stepper button{border:none;background:var(--gray);width:38px;height:38px;font-size:18px;cursor:pointer;color:var(--navy);}
+  .stepper button:hover{background:#e2e6ea;}
+  .stepper span{min-width:44px;text-align:center;font-weight:700;font-size:16px;}
+  .btn{border:1px solid var(--line);background:#fff;color:var(--navy);padding:8px 13px;border-radius:8px;
+    font-size:13px;font-weight:600;cursor:pointer;}
+  .btn:hover{background:var(--grayrow);}
+  .btn.solid{background:var(--teal);color:#fff;border-color:var(--teal);}
+  .btn.solid:hover{filter:brightness(.95);}
+  .algos{display:inline-flex;gap:0;border:1px solid var(--line);border-radius:8px;overflow:hidden;}
+  .algos button{border:none;background:#fff;padding:9px 16px;font-size:13.5px;font-weight:700;cursor:pointer;color:var(--muted);border-right:1px solid var(--line);}
+  .algos button:last-child{border-right:none;}
+  .algos button.active{background:var(--navy);color:#fff;}
+  .aux{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;}
+
+  /* Playback */
+  .playbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:4px;}
+  .pbtn{border:1px solid var(--line);background:#fff;width:42px;height:42px;border-radius:9px;font-size:16px;cursor:pointer;color:var(--navy);}
+  .pbtn:hover{background:var(--grayrow);}
+  .pbtn.play{background:var(--navy);color:#fff;border-color:var(--navy);width:52px;}
+  .pbtn:disabled{opacity:.4;cursor:not-allowed;}
+  .speed{display:flex;align-items:center;gap:8px;margin-left:auto;font-size:12px;color:var(--muted);}
+
+  /* Reference strip */
+  .refstrip{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;}
+  .refcell{width:40px;display:flex;flex-direction:column;align-items:center;gap:3px;}
+  .refnum{width:40px;height:36px;display:flex;align-items:center;justify-content:center;
+    border-radius:7px;background:var(--gray);font-weight:700;font-size:15px;color:var(--navy);border:2px solid transparent;}
+  .refcell.active .refnum{border-color:var(--gold);background:#fff;box-shadow:0 0 0 3px rgba(201,162,39,.18);}
+  .refcell.future .refnum{opacity:.5;}
+  .pill{height:15px;width:24px;border-radius:20px;font-size:10px;font-weight:800;color:#fff;
+    display:flex;align-items:center;justify-content:center;visibility:hidden;}
+  .pill.F{background:var(--fault);visibility:visible;}
+  .pill.A{background:var(--hit);visibility:visible;}
+
+  /* Frames */
+  .stage{display:flex;gap:26px;flex-wrap:wrap;align-items:center;margin-top:6px;}
+  .frames{display:flex;gap:10px;}
+  .frame{width:64px;}
+  .frame .lbl{font-size:11px;color:var(--muted);text-align:center;margin-bottom:5px;font-weight:600;}
+  .frame .cell{height:64px;border:2px solid var(--line);border-radius:10px;background:#fff;
+    display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:800;color:var(--navy);transition:.18s;}
+  .frame .cell.empty{color:#c3c9d2;font-size:16px;font-weight:500;}
+  .frame .cell.loaded{background:var(--amber);border-color:var(--gold);}
+  .frame .cell.victim{border-color:var(--fault);background:#fdeae4;color:var(--fault);}
+
+  .statuswrap{display:flex;gap:14px;align-items:center;}
+  .badge{padding:8px 16px;border-radius:10px;font-weight:800;font-size:15px;color:#fff;}
+  .badge.F{background:var(--fault);}
+  .badge.A{background:var(--hit);}
+  .badge.idle{background:#c3c9d2;}
+  .stats{display:flex;gap:22px;}
+  .stat{text-align:center;}
+  .stat .n{font-size:26px;font-weight:800;line-height:1;color:var(--navy);}
+  .stat .l{font-size:11px;color:var(--muted);margin-top:3px;text-transform:uppercase;letter-spacing:.5px;}
+  .narration{margin-top:14px;padding:11px 14px;border-left:4px solid var(--teal);background:var(--grayrow);
+    border-radius:0 8px 8px 0;font-size:14px;color:var(--muted);min-height:20px;}
+
+  /* Comparison */
+  .bars{display:flex;gap:26px;align-items:flex-end;height:190px;padding:10px 6px 0;}
+  .barcol{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;}
+  .bar{width:70%;max-width:90px;border-radius:8px 8px 0 0;position:relative;transition:height .3s;}
+  .bar .v{position:absolute;top:-24px;left:0;right:0;text-align:center;font-weight:800;font-size:18px;color:var(--navy);}
+  .barcol .name{margin-top:8px;font-weight:700;font-size:13px;color:var(--navy);}
+  .barcol.sel .name{color:var(--teal);}
+  .barcol .rate{font-size:11px;color:var(--muted);}
+  .belady{margin-top:14px;padding:11px 14px;border-radius:8px;background:var(--amber);border:1px solid var(--gold);
+    font-size:13px;color:#7a5c00;display:none;}
+  .belady.show{display:block;}
+  .legend{display:flex;gap:18px;flex-wrap:wrap;margin-top:14px;font-size:12px;color:var(--muted);align-items:center;}
+  .legend .sw{display:inline-block;width:14px;height:14px;border-radius:4px;vertical-align:-2px;margin-right:5px;}
+  .foot{margin-top:22px;font-size:12px;color:var(--muted);text-align:center;line-height:1.6;}
+  @media(max-width:560px){.stage{gap:16px}.frame{width:52px}.frame .cell{height:52px;font-size:20px}}
+</style>
+</head>
+<body>
+<header><div class="inner">
+  <h1>Simulador de reemplazo de páginas</h1>
+  <p>FIFO · LRU · Óptimo (OPT) — Sistemas Operativos · Profesorado de Informática · CFE/ANEP</p>
+</div></header>
+
+<div class="wrap">
+
+  <!-- Controles -->
+  <div class="card">
+    <h2>1 · Configuración</h2>
+    <div class="row">
+      <div class="field">
+        <label>Cadena de referencia (números separados por espacios)</label>
+        <input type="text" id="ref" value="7 0 1 2 0 3 0 4 2 3 0 3 2 1 2 0 1 7 0 1">
+      </div>
+      <div>
+        <label>Marcos</label>
+        <div class="stepper">
+          <button id="fMinus">−</button><span id="fVal">3</span><button id="fPlus">+</button>
+        </div>
+      </div>
+    </div>
+    <div class="aux">
+      <button class="btn" id="exEj">Cadena de ejemplo (Silberschatz)</button>
+      <button class="btn" id="exRnd">Cadena aleatoria</button>
+    </div>
+    <div class="aux" style="margin-top:14px;">
+      <label style="margin:0;align-self:center;">Algoritmo:</label>
+      <div class="algos" id="algos">
+        <button data-a="FIFO" class="active">FIFO</button>
+        <button data-a="LRU">LRU</button>
+        <button data-a="OPT">Óptimo</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Simulación -->
+  <div class="card">
+    <h2>2 · Simulación paso a paso</h2>
+    <div class="playbar">
+      <button class="pbtn" id="reset" title="Reiniciar">⟲</button>
+      <button class="pbtn" id="back" title="Paso atrás">◀</button>
+      <button class="pbtn play" id="play" title="Reproducir / Pausar">▶</button>
+      <button class="pbtn" id="fwd" title="Paso adelante">▶▎</button>
+      <div class="speed">
+        Velocidad <input type="range" id="speed" min="1" max="10" value="5">
+      </div>
+    </div>
+
+    <div style="margin-top:16px;">
+      <label>Cadena de referencia</label>
+      <div class="refstrip" id="refstrip"></div>
+    </div>
+
+    <div class="stage">
+      <div>
+        <div class="frames" id="frames"></div>
+      </div>
+      <div class="statuswrap">
+        <div class="badge idle" id="badge">—</div>
+        <div class="stats">
+          <div class="stat"><div class="n" id="nF" style="color:var(--fault)">0</div><div class="l">Fallos</div></div>
+          <div class="stat"><div class="n" id="nA" style="color:var(--hit)">0</div><div class="l">Aciertos</div></div>
+          <div class="stat"><div class="n" id="nR">0%</div><div class="l">Tasa de fallos</div></div>
+        </div>
+      </div>
+    </div>
+    <div class="narration" id="narration">Configurá la cadena y presioná reproducir o avanzá paso a paso.</div>
+  </div>
+
+  <!-- Comparación -->
+  <div class="card">
+    <h2>3 · Comparación (misma cadena y marcos)</h2>
+    <div class="bars" id="bars"></div>
+    <div class="legend">
+      <span><span class="sw" style="background:var(--fault)"></span>FIFO</span>
+      <span><span class="sw" style="background:var(--hit)"></span>LRU</span>
+      <span><span class="sw" style="background:var(--navy)"></span>Óptimo (OPT)</span>
+      <span style="margin-left:auto">Menos fallos es mejor · Óptimo ≤ LRU ≤ FIFO</span>
+    </div>
+    <div class="belady" id="belady"></div>
+  </div>
+
+  <div class="foot">
+    Los tres algoritmos se aplican a la misma cadena de referencia para comparar con justicia.<br>
+    El patrón acierto / fallo / política de reemplazo es el mismo de la caché de hardware y la TLB, ahora a escala de memoria virtual.
+  </div>
+</div>
+
+<script>
+/* ---- Motor (idéntico al verificado en Node: FIFO 15 · LRU 12 · OPT 9) ---- */
+function simulate(ref, k, algo){
+  const slots=new Array(k).fill(null), steps=[], order=[]; let faults=0;
+  const resident=p=>slots.indexOf(p)!==-1, firstFree=()=>slots.indexOf(null);
+  const nextUse=(p,from)=>{for(let j=from;j<ref.length;j++)if(ref[j]===p)return j;return Infinity;};
+  for(let i=0;i<ref.length;i++){
+    const page=ref[i];
+    if(resident(page)){
+      if(algo==="LRU"){const ix=order.indexOf(page);order.splice(ix,1);order.push(page);}
+      steps.push({i,page,hit:true,victim:null,slots:slots.slice(),loaded:-1,
+        reason:`Acierto: la página ${page} ya está en memoria.`}); continue;
+    }
+    faults++; let victim=null, slotIndex=firstFree(), reason;
+    if(slotIndex!==-1){ reason=`Fallo: se carga la página ${page} en un marco libre.`; }
+    else{
+      if(algo==="FIFO"){victim=order.shift();reason=`Fallo: se carga ${page}; se desaloja ${victim} (la más antigua en cargarse).`;}
+      else if(algo==="LRU"){victim=order.shift();reason=`Fallo: se carga ${page}; se desaloja ${victim} (uso menos reciente).`;}
+      else{let best=null,bd=-1;for(const p of slots){const d=nextUse(p,i+1);if(d>bd){bd=d;best=p;}}victim=best;
+        reason=bd===Infinity?`Fallo: se carga ${page}; se desaloja ${victim} (no se vuelve a usar).`
+          :`Fallo: se carga ${page}; se desaloja ${victim} (su próximo uso es el más lejano).`;}
+      slotIndex=slots.indexOf(victim);
+    }
+    slots[slotIndex]=page; if(algo==="FIFO"||algo==="LRU")order.push(page);
+    steps.push({i,page,hit:false,victim,slots:slots.slice(),loaded:slotIndex,reason});
+  }
+  return {steps,faults,hits:ref.length-faults,total:ref.length};
+}
+
+/* ---- Estado UI ---- */
+let REF=[], K=3, ALGO="FIFO", SIM=null, cur=-1, timer=null;
+const $=id=>document.getElementById(id);
+const parseRef=s=>s.trim().split(/[\s,]+/).map(Number).filter(n=>Number.isInteger(n)&&n>=0);
+
+function rebuild(){
+  REF=parseRef($("ref").value); K=parseInt($("fVal").textContent);
+  SIM=simulate(REF,K,ALGO); cur=-1; stopPlay();
+  buildRefStrip(); buildFrames(); render(); renderCompare();
+}
+function buildRefStrip(){
+  const st=$("refstrip"); st.innerHTML="";
+  REF.forEach((n,i)=>{
+    const c=document.createElement("div"); c.className="refcell"; c.dataset.i=i;
+    c.innerHTML=`<div class="refnum">${n}</div><div class="pill"></div>`;
+    st.appendChild(c);
+  });
+}
+function buildFrames(){
+  const fr=$("frames"); fr.innerHTML="";
+  for(let r=0;r<K;r++){
+    const f=document.createElement("div"); f.className="frame";
+    f.innerHTML=`<div class="lbl">Marco ${r+1}</div><div class="cell empty" data-r="${r}">·</div>`;
+    fr.appendChild(f);
+  }
+}
+function render(){
+  const step = cur>=0 ? SIM.steps[cur] : null;
+  // refstrip
+  document.querySelectorAll(".refcell").forEach((c,i)=>{
+    const pill=c.querySelector(".pill"); pill.className="pill"; pill.textContent="";
+    c.classList.remove("active","future");
+    if(i<=cur){ const s=SIM.steps[i]; pill.classList.add(s.hit?"A":"F"); pill.textContent=s.hit?"A":"F"; }
+    else c.classList.add("future");
+    if(i===cur) c.classList.add("active");
+  });
+  // frames
+  const slots = step ? step.slots : new Array(K).fill(null);
+  document.querySelectorAll(".frame .cell").forEach(cell=>{
+    const r=+cell.dataset.r, v=slots[r];
+    cell.className="cell"+(v==null?" empty":"");
+    cell.textContent = v==null ? "·" : v;
+    if(step && !step.hit && step.loaded===r) cell.classList.add("loaded");
+  });
+  // badge + stats
+  const b=$("badge");
+  if(!step){ b.className="badge idle"; b.textContent="—"; }
+  else { b.className="badge "+(step.hit?"A":"F"); b.textContent=step.hit?"ACIERTO":"FALLO"; }
+  let f=0,a=0; for(let i=0;i<=cur;i++){ SIM.steps[i].hit?a++:f++; }
+  $("nF").textContent=f; $("nA").textContent=a;
+  const done=cur+1; $("nR").textContent = done? Math.round(f/done*100)+"%" : "0%";
+  $("narration").textContent = step ? step.reason : "Configurá la cadena y presioná reproducir o avanzá paso a paso.";
+  // botones
+  $("back").disabled = cur<0; $("fwd").disabled = cur>=SIM.steps.length-1;
+}
+function renderCompare(){
+  const res={FIFO:simulate(REF,K,"FIFO").faults, LRU:simulate(REF,K,"LRU").faults, OPT:simulate(REF,K,"OPT").faults};
+  const max=Math.max(1,res.FIFO,res.LRU,res.OPT), tot=REF.length||1;
+  const colors={FIFO:"var(--fault)",LRU:"var(--hit)",OPT:"var(--navy)"};
+  const names={FIFO:"FIFO",LRU:"LRU",OPT:"Óptimo"};
+  const bars=$("bars"); bars.innerHTML="";
+  ["FIFO","LRU","OPT"].forEach(a=>{
+    const h=Math.round(res[a]/max*150)+2;
+    const col=document.createElement("div"); col.className="barcol"+(a===ALGO?" sel":"");
+    col.innerHTML=`<div class="bar" style="height:${h}px;background:${colors[a]}"><span class="v">${res[a]}</span></div>
+      <div class="name">${names[a]}</div><div class="rate">${Math.round(res[a]/tot*100)}% fallos</div>`;
+    bars.appendChild(col);
+  });
+  // Belady: ¿subir un marco empeora FIFO?
+  const bel=$("belady");
+  if(REF.length){
+    const f1=simulate(REF,K,"FIFO").faults, f2=simulate(REF,K+1,"FIFO").faults;
+    if(f2>f1){ bel.classList.add("show");
+      bel.innerHTML=`⚠️ <b>Anomalía de Belady detectada:</b> con esta cadena, FIFO pasa de ${f1} fallos con ${K} marcos a ${f2} fallos con ${K+1} marcos. Más memoria empeoró el resultado. LRU y Óptimo nunca hacen esto.`;
+    } else bel.classList.remove("show");
+  }
+}
+
+/* ---- Controles ---- */
+function stepFwd(){ if(cur<SIM.steps.length-1){cur++;render();} else stopPlay(); }
+function stepBack(){ if(cur>=0){cur--;render();} }
+function play(){
+  if(timer){ stopPlay(); return; }
+  if(cur>=SIM.steps.length-1) cur=-1;
+  $("play").textContent="⏸";
+  const spd=11-parseInt($("speed").value);
+  timer=setInterval(()=>{ if(cur<SIM.steps.length-1) stepFwd(); else stopPlay(); }, spd*130);
+}
+function stopPlay(){ if(timer){clearInterval(timer);timer=null;} $("play").textContent="▶"; }
+
+$("fwd").onclick=()=>{stopPlay();stepFwd();};
+$("back").onclick=()=>{stopPlay();stepBack();};
+$("play").onclick=play;
+$("reset").onclick=()=>{stopPlay();cur=-1;render();};
+$("speed").oninput=()=>{ if(timer){stopPlay();play();} };
+$("fPlus").onclick=()=>{ let v=parseInt($("fVal").textContent); if(v<7){$("fVal").textContent=v+1;rebuild();} };
+$("fMinus").onclick=()=>{ let v=parseInt($("fVal").textContent); if(v>1){$("fVal").textContent=v-1;rebuild();} };
+$("ref").oninput=rebuild;
+$("exEj").onclick=()=>{ $("ref").value="7 0 1 2 0 3 0 4 2 3 0 3 2 1 2 0 1 7 0 1"; rebuild(); };
+$("exRnd").onclick=()=>{
+  const len=12+Math.floor(Math.random()*7), maxp=5+Math.floor(Math.random()*3);
+  const arr=[]; for(let i=0;i<len;i++)arr.push(Math.floor(Math.random()*maxp));
+  $("ref").value=arr.join(" "); rebuild();
+};
+document.querySelectorAll("#algos button").forEach(b=>b.onclick=()=>{
+  document.querySelectorAll("#algos button").forEach(x=>x.classList.remove("active"));
+  b.classList.add("active"); ALGO=b.dataset.a; rebuild();
+});
+
+rebuild();
+</script>
+</body>
+</html>
